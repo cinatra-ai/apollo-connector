@@ -2,10 +2,9 @@
 //
 // The Apollo connector ships a `uiSurface:"schema-config"` declaration
 // (cinatra#782) so the host renders its setup page from DATA with NO rebuild —
-// retiring the bundled-react settings/setup pages. These tests prove the
-// declared `cinatra.configSchema` passes the PUBLIC validation path: the SAME
-// fail-closed `validateConfigSchema` the repo's `extension-kind-gate.mjs` runs
-// in CI (the rules-only port of the host's `parseSchemaConfig`). They also pin
+// retiring the bundled-react settings/setup pages. These tests pin the declared
+// `cinatra.configSchema` (the grammar itself is checked by cinatra's shared
+// conformance check). They also pin
 // the issue #46 tab-group reorg (design spec: app-connectors §II — the base
 // `fields` render as the host's reserved "Setup" tab; a reserved "Help" tab is
 // declared LAST, mirroring the openai-connector precedent, cinatra-ai/cinatra
@@ -15,8 +14,6 @@ import { describe, expect, it } from "vitest";
 // The package.json is the manifest the host materializes; the configSchema under
 // `cinatra` is the exact data the renderer parses.
 import pkg from "../../package.json" with { type: "json" };
-// The repo's standalone, zero-dependency validator (the kind-gate's public path).
-import { validateConfigSchema } from "../../extension-kind-gate.mjs";
 
 const configSchema = (pkg as { cinatra?: { configSchema?: unknown } }).cinatra
   ?.configSchema;
@@ -35,10 +32,6 @@ describe("apollo-connector cinatra.configSchema", () => {
     expect(cinatra.requestedHostPorts).toContain("capabilities");
     // Apollo emits usage metrics via the telemetry port — preserved.
     expect(cinatra.requestedHostPorts).toContain("telemetry");
-  });
-
-  it("the declared configSchema parses with ZERO validation errors", () => {
-    expect(validateConfigSchema(configSchema)).toEqual([]);
   });
 
   it("covers every setup element the API-key connection needs", () => {
@@ -144,102 +137,6 @@ describe("apollo-connector cinatra.configSchema", () => {
       for (const k of helpKeys) {
         expect(setupKeys.has(k), `Help tab key "${k}" collides with a Setup tab key`).toBe(false);
       }
-    });
-  });
-
-  describe("validateConfigSchema stays fail-closed", () => {
-    const wrap = (field: Record<string, unknown>) => ({ fields: [field] });
-
-    it("rejects an advisory with an invalid tone", () => {
-      expect(
-        validateConfigSchema(
-          wrap({ kind: "advisory", label: "Note", tone: "fuchsia" }),
-        ).length,
-      ).toBeGreaterThan(0);
-    });
-
-    it("rejects a named-action with an invalid actionId", () => {
-      expect(
-        validateConfigSchema(
-          wrap({ kind: "named-action", label: "Go", actionId: "" }),
-        ).length,
-      ).toBeGreaterThan(0);
-    });
-
-    it("rejects an UNKNOWN key on a field (no executable/HTML carrier smuggled in)", () => {
-      for (const evil of ["html", "onClick", "render", "component", "script"]) {
-        const errs = validateConfigSchema(
-          wrap({ kind: "secret", key: "apiKey", label: "Key", [evil]: "<script>x</script>" }),
-        );
-        expect(errs.length, `expected ${evil} to be rejected`).toBeGreaterThan(0);
-      }
-    });
-
-    it("rejects a non-array tabs value", () => {
-      const nonArray = {
-        fields: [{ kind: "secret", key: "apiKey", label: "Key" }],
-        tabs: {},
-      };
-      expect(validateConfigSchema(nonArray).length).toBeGreaterThan(0);
-    });
-
-    it("rejects a tab with an UNKNOWN key (no executable/HTML carrier smuggled in on a tab)", () => {
-      const evil = {
-        fields: [{ kind: "secret", key: "apiKey", label: "Key" }],
-        tabs: [{ id: "help", label: "Help", fields: [{ kind: "advisory", label: "A" }], onClick: "x" }],
-      };
-      expect(validateConfigSchema(evil).length).toBeGreaterThan(0);
-    });
-
-    it("rejects a tab with an invalid id", () => {
-      const invalidId = {
-        fields: [{ kind: "secret", key: "apiKey", label: "Key" }],
-        tabs: [{ id: "1bad", label: "Help", fields: [{ kind: "advisory", label: "A" }] }],
-      };
-      expect(validateConfigSchema(invalidId).length).toBeGreaterThan(0);
-    });
-
-    it("rejects a tab with a missing label", () => {
-      const noLabel = {
-        fields: [{ kind: "secret", key: "apiKey", label: "Key" }],
-        tabs: [{ id: "help", fields: [{ kind: "advisory", label: "A" }] }],
-      };
-      expect(validateConfigSchema(noLabel).length).toBeGreaterThan(0);
-    });
-
-    it("rejects a tab with a duplicate id", () => {
-      const dup = {
-        fields: [{ kind: "secret", key: "apiKey", label: "Key" }],
-        tabs: [
-          { id: "help", label: "Help", fields: [{ kind: "advisory", label: "A", tone: "info" }] },
-          { id: "help", label: "Help again", fields: [{ kind: "advisory", label: "B", tone: "info" }] },
-        ],
-      };
-      expect(validateConfigSchema(dup).length).toBeGreaterThan(0);
-    });
-
-    it("rejects a tab with an empty fields array", () => {
-      const empty = {
-        fields: [{ kind: "secret", key: "apiKey", label: "Key" }],
-        tabs: [{ id: "help", label: "Help", fields: [] }],
-      };
-      expect(validateConfigSchema(empty).length).toBeGreaterThan(0);
-    });
-
-    it("rejects a keyed field on a tab that collides with a base-fields key", () => {
-      const collide = {
-        fields: [{ kind: "secret", key: "apiKey", label: "Key" }],
-        tabs: [{ id: "help", label: "Help", fields: [{ kind: "text", key: "apiKey", label: "Dup" }] }],
-      };
-      expect(validateConfigSchema(collide).length).toBeGreaterThan(0);
-    });
-
-    it("rejects an UNKNOWN root key (no executable/HTML carrier smuggled in at the top level)", () => {
-      const errs = validateConfigSchema({
-        fields: [{ kind: "secret", key: "apiKey", label: "Key" }],
-        html: "<script>x</script>",
-      });
-      expect(errs.length).toBeGreaterThan(0);
     });
   });
 });
