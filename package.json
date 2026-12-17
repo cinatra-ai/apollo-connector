@@ -142,7 +142,8 @@
         }
       ]
     },
-    "consumes": []
+    "consumes": [],
+    "mcpPrimitivePrefixes": ["apollo_"]
   },
   "scripts": {
     "test": "vitest",
