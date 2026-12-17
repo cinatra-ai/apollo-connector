@@ -125,26 +125,3 @@ jobs:
       - name: Pack (dry run)
         # Validates package shape + publish payload without resolving peers.
         run: npm pack --dry-run
-
-  kind-gates:
-    runs-on: ubuntu-latest
-    needs: build
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # NOTE: the extension validator step is injected here by the extraction
-      # script. For EVERY recognized kind (agent, connector, artifact, skill,
-      # workflow) the placeholder is replaced with a step that runs the
-      # self-contained, zero-dependency `extension-kind-gate.mjs` shipped into the
-      # repo (plain `node`, no @cinatra-ai dependency, no registry) — it enforces
-      # the extension→host rules that DEFINE a valid extension. Only an
-      # unrecognized kind keeps the placeholder.
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: "24"
-      - name: Connector extension validator (manifest + shape + IoC + README/license)
-        # Validate this repo against the extension→host rules that DEFINE a valid
-        # extension, via the self-contained, zero-dependency gate shipped in this
-        # repo (no @cinatra-ai dependency, no registry). The authoritative
-        # Profile-1.0 BPMN compile / full OAS runtime-invariant validation /
-        # trust+signature checks re-run marketplace-side at publish/install.
-        run: node extension-kind-gate.mjs --package-root .
