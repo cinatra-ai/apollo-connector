@@ -13,54 +13,50 @@ import {
   TableRow,
 } from "@cinatra-ai/design-primitives";
 
-type Person = {
-  name: string;
-  title?: string;
-  email?: string;
-  emailStatus?: string;
-  linkedinUrl?: string;
-  company?: string;
-  location?: string;
-};
+import {
+  searchApolloPeopleAction,
+  type PeopleSearchPerson,
+} from "./people-search-action";
 
-type SearchResult = {
-  people: Person[];
-  pagination?: { total_entries?: number };
-};
+// Apollo people search widget. Submitting runs this connector's own people
+// search through the `searchApolloPeopleAction` server action (actor check,
+// then the same search the `apollo_people_search` tool runs) and draws the
+// people it returns. No chat round-trip, no LLM, no agent.
 
 export function PeopleSearchWidget({ resourceId, onSave, submitRef }: WidgetProps) {
   // resourceId = company domain or name to search.
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [results, setResults] = useState<Person[] | null>(null);
+  const [results, setResults] = useState<PeopleSearchPerson[] | null>(null);
   const [titles, setTitles] = useState("CEO, CTO, VP Marketing");
 
-  async function search() {
+  async function search(): Promise<boolean> {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: [{
-            role: "user",
-            content: `Search Apollo for people at "${resourceId}" with titles: ${titles}. Return results as JSON.`,
-          }],
-        }),
-      });
-      if (!response.ok) throw new Error("Search failed.");
-      // For now, we can't easily parse the streaming response for structured data.
-      // Show a message to the user instead.
-      if (onSave) onSave({});
+      const formData = new FormData();
+      formData.set("company", resourceId ?? "");
+      formData.set("titles", titles);
+      const result = await searchApolloPeopleAction(formData);
+      if (result.status === "error") {
+        setResults(null);
+        setError(result.message);
+        return false;
+      }
+      const people = result.status === "found" ? result.people : [];
+      setResults(people);
+      if (onSave) onSave({ company: resourceId, people });
+      return true;
     } catch (e) {
+      setResults(null);
       setError(e instanceof Error ? e.message : "Search failed.");
+      return false;
     } finally {
       setLoading(false);
     }
   }
 
-  useImperativeHandle(submitRef, () => ({ submit: async () => { await search(); return true; } }));
+  useImperativeHandle(submitRef, () => ({ submit: () => search() }));
 
   return (
     <WidgetShell label="Apollo search" loading={false} error={error}>
@@ -78,7 +74,10 @@ export function PeopleSearchWidget({ resourceId, onSave, submitRef }: WidgetProp
           />
         </Label>
         {loading && <p className="text-xs text-muted-foreground">Searching...</p>}
-        {results && (
+        {results && results.length === 0 && (
+          <p className="text-sm text-muted-foreground">No people found.</p>
+        )}
+        {results && results.length > 0 && (
             <PaginatedTable className="min-w-full text-sm">
               <TableHeader>
                 <TableRow className="bg-surface-muted">
@@ -91,8 +90,8 @@ export function PeopleSearchWidget({ resourceId, onSave, submitRef }: WidgetProp
                 {results.map((person, i) => (
                   <TableRow key={i} className="border-t border-line">
                     <TableCell className="px-3 py-2 text-foreground">{person.name}</TableCell>
-                    <TableCell className="px-3 py-2 text-muted-foreground">{person.title ?? "—"}</TableCell>
-                    <TableCell className="px-3 py-2 text-muted-foreground">{person.email ?? "—"}</TableCell>
+                    <TableCell className="px-3 py-2 text-muted-foreground">{person.title || "—"}</TableCell>
+                    <TableCell className="px-3 py-2 text-muted-foreground">{person.email || "—"}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

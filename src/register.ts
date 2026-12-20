@@ -66,11 +66,37 @@ export function register(ctx: ExtensionHostContext): void {
     return surface;
   };
 
+  // Resolve the host's action-guard service LAZILY at call time (the same
+  // value the SDK `requireExtensionAction` slot binds), so activation order never
+  // matters and a missing guard FAILS CLOSED. Imported as a VALUE through the
+  // capability registry — NEVER as an SDK value import (a runtime serverEntry
+  // graph rejects those). The credential-write
+  // actions below require "manage"; the people search server action requires
+  // "read" (it searches Apollo with this installation's stored key).
+  const requireAccess = async (mode: "read" | "manage"): Promise<void> => {
+    const provider = ctx.capabilities.resolveProviders(
+      "@cinatra-ai/host:extension-action-guard",
+    )[0];
+    const guard = provider?.impl as HostActionGuard | undefined;
+    if (!guard || typeof guard.require !== "function") {
+      throw new Error(
+        `${PACKAGE_NAME}: host action-guard service is not registered — refusing the ungated action.`,
+      );
+    }
+    await guard.require(PACKAGE_NAME, mode);
+  };
+
   // One diagnostic per activation when the host has no capture port (below),
   // never one line per dropped request.
   let captureUnavailableWarned = false;
 
   const deps: ApolloConnectorDeps = {
+    // The signed-in caller, read through the granted `authSession` port at
+    // call time (the people search server action checks it first).
+    getActor: () => ctx.authSession.getActor(),
+    // The per-install access policy at the read tier, through the host
+    // action-guard service (throws when the caller is denied).
+    requireReadAccess: () => requireAccess("read"),
     // Members delegate to the nango-system surface at CALL time (key maps are
     // getters for the same reason). Inputs are cast at this boundary where the
     // surface owns the wider shape (required displayName / NangoConnectorKey
@@ -182,23 +208,7 @@ export function register(ctx: ExtensionHostContext): void {
   // alone would be a regression. Requires the "ui" host port (declared in
   // cinatra.requestedHostPorts).
 
-  // Resolve the host's action-guard service LAZILY at action-call time (the same
-  // value the SDK `requireExtensionAction` slot binds), so activation order never
-  // matters and a missing guard FAILS CLOSED. Imported as a VALUE through the
-  // capability registry — NEVER as an SDK value import (a runtime serverEntry
-  // graph rejects those). Mirrors anthropic-connector.
-  const requireManage = async (): Promise<void> => {
-    const provider = ctx.capabilities.resolveProviders(
-      "@cinatra-ai/host:extension-action-guard",
-    )[0];
-    const guard = provider?.impl as HostActionGuard | undefined;
-    if (!guard || typeof guard.require !== "function") {
-      throw new Error(
-        `${PACKAGE_NAME}: host action-guard service is not registered — refusing the ungated action.`,
-      );
-    }
-    await guard.require(PACKAGE_NAME, "manage");
-  };
+  const requireManage = (): Promise<void> => requireAccess("manage");
 
   // READ/PROBE: whether the connection (Nango) service is configured for API-key
   // storage — drives the `advisory` field's copy. Boolean data only.
