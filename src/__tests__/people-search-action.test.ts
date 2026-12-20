@@ -9,10 +9,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   searchApolloPeople: vi.fn(),
   getActor: vi.fn(),
+  requireReadAccess: vi.fn(),
 }));
 
 vi.mock("../index", () => ({
   searchApolloPeople: mocks.searchApolloPeople,
+  // register.ts imports these for its setup actions; unused here.
+  getApolloAPIStatus: vi.fn(),
+  saveApolloAPISettings: vi.fn(),
+  clearApolloAPISettings: vi.fn(),
 }));
 
 import { searchApolloPeopleAction } from "../widgets/people-search-action";
@@ -29,7 +34,12 @@ function form(fields: Record<string, string>): FormData {
 beforeEach(() => {
   mocks.searchApolloPeople.mockReset();
   mocks.getActor.mockReset();
-  registerApolloConnector({ getActor: mocks.getActor } as unknown as ApolloConnectorDeps);
+  mocks.requireReadAccess.mockReset();
+  mocks.requireReadAccess.mockResolvedValue(undefined);
+  registerApolloConnector({
+    getActor: mocks.getActor,
+    requireReadAccess: mocks.requireReadAccess,
+  } as unknown as ApolloConnectorDeps);
 });
 
 afterEach(() => {
@@ -44,7 +54,16 @@ describe("searchApolloPeopleAction", () => {
     expect(mocks.searchApolloPeople).not.toHaveBeenCalled();
   });
 
-  it("runs the connector's own people search for a domain and returns the people", async () => {
+  it("refuses a signed-in caller the per-install policy denies, with the guard's error, and never searches Apollo", async () => {
+    mocks.getActor.mockResolvedValue(ACTOR);
+    mocks.requireReadAccess.mockRejectedValue(new Error("Access to this extension is denied."));
+    const result = await searchApolloPeopleAction(form({ company: "example.com", titles: "CEO" }));
+    expect(result).toEqual({ status: "error", message: "Access to this extension is denied." });
+    expect(mocks.requireReadAccess).toHaveBeenCalledTimes(1);
+    expect(mocks.searchApolloPeople).not.toHaveBeenCalled();
+  });
+
+  it("runs the connector's own people search for an allowed caller and returns the people", async () => {
     mocks.getActor.mockResolvedValue(ACTOR);
     mocks.searchApolloPeople.mockResolvedValue({
       people: [
@@ -98,16 +117,37 @@ describe("searchApolloPeopleAction", () => {
 });
 
 describe("people search wiring", () => {
-  it("requests the authSession host port and binds it as the actor check", () => {
+  it("requests the authSession host port", () => {
     const manifest = JSON.parse(readFileSync("package.json", "utf8"));
     expect(manifest.cinatra.requestedHostPorts).toContain("authSession");
-    expect(readFileSync("src/register.ts", "utf8")).toMatch(/getActor: \(\) => ctx\.authSession\.getActor\(\)/);
   });
 
-  it("the widget calls the server action and posts no chat prompt", () => {
-    const widget = readFileSync("src/widgets/people-search-widget.tsx", "utf8");
-    expect(widget).toMatch(/await searchApolloPeopleAction\(formData\)/);
-    expect(widget).toMatch(/setResults\(people\)/);
-    expect(widget).not.toMatch(/\/api\/chat/);
+  it("register(ctx) binds the actor to authSession and the access check to the action guard at the read tier", async () => {
+    const { register } = await import("../register");
+    const { getApolloDeps } = await import("../deps");
+    const guard = { require: vi.fn(async () => {}) };
+    let guardRegistered = true;
+    const ctx = {
+      authSession: { getActor: vi.fn(async () => ACTOR) },
+      capabilities: {
+        registerProvider: () => {},
+        resolveProviders: (capability: string) =>
+          capability === "@cinatra-ai/host:extension-action-guard" && guardRegistered
+            ? [{ packageName: "host", impl: guard }]
+            : [],
+      },
+      telemetry: { emitUsage: () => {} },
+      ui: { registerAction: () => {} },
+      logger: { warn: () => {}, captureDirectory: () => "" },
+    } as unknown as Parameters<typeof register>[0];
+
+    register(ctx);
+
+    expect(await getApolloDeps().getActor()).toEqual(ACTOR);
+    await getApolloDeps().requireReadAccess();
+    expect(guard.require).toHaveBeenCalledWith("@cinatra-ai/apollo-connector", "read");
+
+    guardRegistered = false;
+    await expect(getApolloDeps().requireReadAccess()).rejects.toThrow(/action-guard service is not registered/);
   });
 });

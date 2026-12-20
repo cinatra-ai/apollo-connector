@@ -46,6 +46,7 @@ beforeEach(() => {
   CONFIG = { apollo: { loggingEnabled: false } };
   registerApolloConnector({
     getActor: async () => null,
+    requireReadAccess: async () => {},
     nango: {
       isConfigured,
       getPrimarySavedConnection,

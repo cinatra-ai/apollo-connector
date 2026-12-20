@@ -10,7 +10,9 @@ import { searchApolloPeople } from "../index";
 // people it found.
 //
 // Deterministic: no chat, no LLM, no agent. The first step is the actor
-// check: `getApolloDeps().getActor()` is the host `authSession` port, bound
+// check, the second the per-install access policy at the read tier
+// (`getApolloDeps().requireReadAccess()`, the host action-guard service).
+// The actor check: `getApolloDeps().getActor()` is the host `authSession` port, bound
 // by this connector's register(ctx) (a "use server" action cannot close over
 // ctx, hence the deps slot). `getActor()` does not throw and resolves `null`
 // when no caller is signed in; the action then returns an error and never
@@ -50,6 +52,16 @@ export async function searchApolloPeopleAction(
   const actor = await getApolloDeps().getActor();
   if (!actor) {
     return { status: "error", message: "Not authenticated." };
+  }
+  // The per-install access policy: a signed-in caller the policy denies read
+  // access to this connector never reaches Apollo.
+  try {
+    await getApolloDeps().requireReadAccess();
+  } catch (err) {
+    return {
+      status: "error",
+      message: err instanceof Error && err.message ? err.message : "Access denied.",
+    };
   }
 
   const company = String(formData.get("company") ?? "").trim();

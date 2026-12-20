@@ -116,6 +116,11 @@ export interface ApolloConnectorDeps {
    *  Does not throw: resolves `null` when no caller is signed in. The people
    *  search server action checks it before it calls Apollo. */
   getActor: () => Promise<ApolloActorSummary>;
+  /** Enforce this installation's extension access policy at the read tier
+   *  (host-bound from the action-guard service). Throws when the caller is
+   *  denied or no guard is registered. The people search server action calls
+   *  it before it calls Apollo. */
+  requireReadAccess: () => Promise<void>;
   /** Nango connection-storage surface (host-bound from the nango-connector extension). */
   nango: ApolloNangoCapability;
   /** Emit a usage-metric event (host-bound from metric-usage-api). */
