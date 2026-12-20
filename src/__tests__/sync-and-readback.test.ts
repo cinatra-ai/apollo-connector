@@ -45,6 +45,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   CONFIG = { apollo: { loggingEnabled: false } };
   registerApolloConnector({
+    getActor: async () => null,
     nango: {
       isConfigured,
       getPrimarySavedConnection,

@@ -60,6 +60,7 @@
     "dependencies": [],
     "serverEntry": "./register",
     "requestedHostPorts": [
+      "authSession",
       "capabilities",
       "telemetry",
       "ui"

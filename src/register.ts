@@ -71,6 +71,9 @@ export function register(ctx: ExtensionHostContext): void {
   let captureUnavailableWarned = false;
 
   const deps: ApolloConnectorDeps = {
+    // The signed-in caller, read through the granted `authSession` port at
+    // call time (the people search server action checks it first).
+    getActor: () => ctx.authSession.getActor(),
     // Members delegate to the nango-system surface at CALL time (key maps are
     // getters for the same reason). Inputs are cast at this boundary where the
     // surface owns the wider shape (required displayName / NangoConnectorKey

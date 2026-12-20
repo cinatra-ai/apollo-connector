@@ -10,6 +10,8 @@
 //   - `emitUsage` — usage-metric emission (host-sourced from metric-usage-api).
 //   - `readConnectorConfigFromDatabase` / `writeConnectorConfigToDatabase` —
 //                   the host connector-config KV accessor.
+//   - `getActor`  — the signed-in caller (the granted `authSession` port), the
+//                   check of the people search server action.
 //
 // Connector-config read/write moved INTO deps (cinatra#782): converting to the
 // schema-config surface pulls this connector's `index.ts` into the
@@ -100,7 +102,20 @@ export interface ApolloUsageEventInput {
   occurredAt: string;
 }
 
+/** The actor the host `authSession` port resolves (structural copy of the SDK
+ *  `HostAuthSessionPort.getActor()` result, inlined so this module needs no SDK
+ *  import). `null` = no signed-in caller. */
+export type ApolloActorSummary = {
+  userId: string | null;
+  organizationId: string | null;
+  orgRole: string | null;
+} | null;
+
 export interface ApolloConnectorDeps {
+  /** Resolve the current actor (host-bound from `ctx.authSession.getActor()`).
+   *  Does not throw: resolves `null` when no caller is signed in. The people
+   *  search server action checks it before it calls Apollo. */
+  getActor: () => Promise<ApolloActorSummary>;
   /** Nango connection-storage surface (host-bound from the nango-connector extension). */
   nango: ApolloNangoCapability;
   /** Emit a usage-metric event (host-bound from metric-usage-api). */
