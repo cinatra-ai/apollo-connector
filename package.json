@@ -144,7 +144,8 @@
       ]
     },
     "consumes": [],
-    "mcpPrimitivePrefixes": ["apollo_"]
+    "mcpPrimitivePrefixes": ["apollo_"],
+    "connectionKeys": ["apollo"]
   },
   "scripts": {
     "test": "vitest",
