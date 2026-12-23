@@ -1,119 +1,146 @@
 /**
- * Security proof: the credential WRITE actions `saveConnection` and
- * `clearConnection` (src/register.ts) are gated on the host action guard.
- *   1. requireAccess resolves "@cinatra-ai/host:extension-action-guard" and
- *      THROWS when the service is missing (fail-closed, never a silent skip);
- *   2. requireAccess delegates to `guard.require(PACKAGE_NAME, mode)` and
- *      requireManage calls it with "manage";
- *   3. the FIRST executable statement of each handler is
- *      `await requireManage();`;
- *   4. PACKAGE_NAME is this package's id.
+ * Security proof, by behaviour: the credential WRITE actions `saveConnection`
+ * and `clearConnection` run behind the host's manage guard.
+ *
+ * The test activates the connector with a fake host that records every call on
+ * a host port (the network included), takes each handler from what
+ * `register(ctx)` REGISTERED, and calls it. For each handler:
+ *   - the guard denies: the handler rejects with the guard's error and the
+ *     guard call is the only recorded call (so the guard also comes first and
+ *     is awaited);
+ *   - the guard service is absent: the handler rejects and nothing is called;
+ *   - the guard allows: it was asked for "manage" on this package, once and
+ *     first, and the write IS reached (so the two denials prove something).
  *
  * Where it runs: this repository's own CI skips its tests (it declares host
  * packages as optional peers), and the host's extension suites run them at the
  * commit the host pins.
  */
-import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/** This package's own `src/`, relative to this test file. */
-const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
+import { _resetApolloDepsForTests } from "../deps";
+import { register } from "../register";
 
-/** Brace-matched block body starting at the first `{` at/after `from`. */
-function extractBraceBlock(source: string, from: number): string {
-  let i = source.indexOf("{", from);
-  const bodyStart = i;
-  let depth = 0;
-  for (; i < source.length; i++) {
-    if (source[i] === "{") depth++;
-    else if (source[i] === "}") {
-      depth--;
-      if (depth === 0) break;
-    }
-  }
-  return source.slice(bodyStart + 1, i);
+const PACKAGE_NAME = "@cinatra-ai/apollo-connector";
+const GUARD_SERVICE = "@cinatra-ai/host:extension-action-guard";
+const DENIED = "denied by the host guard";
+const API_KEY = "apollo-test-key";
+
+type Handler = (input: unknown) => Promise<unknown>;
+type Guard = "allows" | "denies" | "absent";
+
+/** Every call on a host port, in order. */
+let calls: Array<{ port: string; args: unknown[] }> = [];
+const calledPorts = () => calls.map((call) => call.port);
+
+/** A host port whose every method records its call before it answers. */
+function port(name: string, members: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(members).map(([key, member]) => [
+      key,
+      typeof member === "function"
+        ? (...args: unknown[]) => {
+            calls.push({ port: `${name}.${key}`, args });
+            return member(...args);
+          }
+        : member,
+    ]),
+  );
 }
 
-/** Body of the `const requireAccess = async (mode ...) => { ... }` arrow. */
-function extractRequireAccessBody(source: string): string {
-  const at = source.indexOf("const requireAccess = async");
-  if (at === -1) throw new Error("requireAccess not found");
-  return extractBraceBlock(source, source.indexOf("=>", at));
-}
-
-/** Body of the `handler: async ...` immediately following `id: "<actionId>"`. */
-function extractActionHandlerBody(source: string, actionId: string): string {
-  const idAt = source.indexOf(`id: "${actionId}"`);
-  if (idAt === -1) throw new Error(`action ${actionId} not found`);
-  const handlerAt = source.indexOf("handler: async", idAt);
-  if (handlerAt === -1) throw new Error(`handler for ${actionId} not found`);
-  return extractBraceBlock(source, source.indexOf("=>", handlerAt));
-}
-
-/**
- * Return the body with leading whitespace + line/block comments stripped, so the
- * remainder begins at the first EXECUTABLE statement. Asserting against THIS
- * (not merely the first `await`) closes the hole where a synchronous statement
- * is slipped in before the gate — which would still pass a first-`await` check.
- */
-function firstExecutableStatement(body: string): string {
-  let s = body;
-  for (;;) {
-    const before = s;
-    s = s.replace(/^\s+/, "");
-    if (s.startsWith("//")) {
-      const nl = s.indexOf("\n");
-      s = nl === -1 ? "" : s.slice(nl + 1);
-    } else if (s.startsWith("/*")) {
-      const end = s.indexOf("*/");
-      s = end === -1 ? "" : s.slice(end + 2);
-    }
-    if (s === before) break;
-  }
-  return s;
-}
-
-const SOURCE = readFileSync(
-  join(SRC, "register.ts"),
-  "utf-8",
-);
-
-describe("apollo connection actions — register.ts manage gate", () => {
-  it("requireAccess resolves the host action-guard and FAILS CLOSED when it is absent", () => {
-    const body = extractRequireAccessBody(SOURCE);
-    expect(body).toContain('"@cinatra-ai/host:extension-action-guard"');
-
-    // Pin the fail-closed BRANCH structurally, not by substring: the
-    // missing-guard check's block must open with a `throw` (a logged
-    // early-return would pass a substring check while silently allowing the
-    // ungated write to proceed).
-    const checkAt = body.indexOf("if (!guard || typeof guard.require !== \"function\")");
-    expect(checkAt, "missing-guard check present").toBeGreaterThanOrEqual(0);
-    const branch = extractBraceBlock(body, checkAt);
-    expect(
-      firstExecutableStatement(branch).startsWith("throw new Error("),
-      "missing-guard branch throws (fail-closed, never a logged skip)",
-    ).toBe(true);
-
-    // ...and the delegation to the guard happens AFTER the fail-closed check.
-    const delegateAt = body.indexOf("await guard.require(PACKAGE_NAME, mode);");
-    expect(delegateAt, "guard delegation present").toBeGreaterThan(checkAt);
-  });
-
-  it('requireManage is requireAccess at the "manage" tier', () => {
-    expect(SOURCE).toContain('const requireManage = (): Promise<void> => requireAccess("manage");');
-  });
-
-  for (const actionId of ["saveConnection", "clearConnection"]) {
-    it(`${actionId}: the FIRST executable statement is the requireManage gate`, () => {
-      const body = extractActionHandlerBody(SOURCE, actionId);
-      expect(firstExecutableStatement(body).startsWith("await requireManage();")).toBe(true);
+/** Activate the connector on the fake host and return the registered handler. */
+function registeredHandler(actionId: string, guard: Guard): Handler {
+  const services: Record<string, unknown> = {
+    "@cinatra-ai/host:connector-config": port("config", {
+      read: (_key: string, fallback: unknown) => fallback,
+      write: () => {},
+    }),
+    "nango-system": port("nango", {
+      isNangoConfigured: () => true,
+      getPrimarySavedNangoConnection: () => null,
+      ensureNangoIntegration: async () => ({}),
+      importNangoConnection: async () => ({}),
+      getNangoCredentials: async () => ({ apiKey: API_KEY }),
+      saveNangoConnectionRecord: async () => ({}),
+      deleteNangoConnection: async () => ({}),
+      clearNangoConnectionRecords: async () => ({}),
+      providerConfigKeys: { apollo: "apollo-config" },
+      connectionIds: { apollo: "apollo-connection" },
+    }),
+  };
+  if (guard !== "absent") {
+    services[GUARD_SERVICE] = port("guard", {
+      // Settles on a later tick, so a handler that does not await it goes on.
+      require: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (guard === "denies") throw new Error(DENIED);
+      },
     });
   }
 
-  it("the gate targets the apollo-connector package id", () => {
-    expect(SOURCE).toContain('const PACKAGE_NAME = "@cinatra-ai/apollo-connector";');
+  const actions: Array<{ id: string; handler: Handler }> = [];
+  register({
+    capabilities: {
+      registerProvider: () => {},
+      resolveProviders: (capability: string) =>
+        services[capability] ? [{ packageName: "host", impl: services[capability] }] : [],
+    },
+    telemetry: port("telemetry", { emitUsage: () => {} }),
+    logger: port("logger", { warn: () => {}, capture: async () => {}, captureDirectory: () => "" }),
+    ui: { registerAction: (action: { id: string; handler: Handler }) => actions.push(action) },
+  } as unknown as Parameters<typeof register>[0]);
+
+  const matches = actions.filter((action) => action.id === actionId);
+  expect(matches, `"${actionId}" is registered exactly once`).toHaveLength(1);
+  calls = [];
+  return matches[0]!.handler;
+}
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", port("network", { fetch: async () => new Response("{}") }).fetch);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  _resetApolloDepsForTests();
+});
+
+const WRITE_ACTIONS = [
+  {
+    actionId: "saveConnection",
+    input: { apiKey: API_KEY },
+    writes: [
+      "network.fetch",
+      "nango.importNangoConnection",
+      "nango.saveNangoConnectionRecord",
+      "config.write",
+    ],
+  },
+  {
+    actionId: "clearConnection",
+    input: {},
+    writes: ["config.write", "nango.deleteNangoConnection", "nango.clearNangoConnectionRecords"],
+  },
+];
+
+describe.each(WRITE_ACTIONS)("$actionId runs behind the host's manage guard", ({ actionId, input, writes }) => {
+  it("rejects with the guard's error and touches nothing when the guard denies", async () => {
+    const handler = registeredHandler(actionId, "denies");
+    await expect(handler(input)).rejects.toThrow(DENIED);
+    expect(calls).toEqual([{ port: "guard.require", args: [PACKAGE_NAME, "manage"] }]);
+  });
+
+  it("fails closed and touches nothing when the guard service is absent", async () => {
+    const handler = registeredHandler(actionId, "absent");
+    await expect(handler(input)).rejects.toThrow(/guard/);
+    expect(calls).toEqual([]);
+  });
+
+  it("reaches the write once the guard allows manage on this package", async () => {
+    const handler = registeredHandler(actionId, "allows");
+    await handler(input);
+    expect(calls[0]).toEqual({ port: "guard.require", args: [PACKAGE_NAME, "manage"] });
+    expect(calledPorts().filter((name) => name === "guard.require")).toHaveLength(1);
+    expect(calledPorts()).toEqual(expect.arrayContaining(writes));
   });
 });
