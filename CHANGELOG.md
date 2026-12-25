@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 - Changed: `cinatra/logo.svg` is now Apollo's own mark.
+- Added: the manifest states that the saved connection serves the whole installation (`installationWideConnectionKeys`).
 
 ## 0.1.3
 

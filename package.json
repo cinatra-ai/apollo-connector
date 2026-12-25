@@ -145,7 +145,8 @@
     },
     "consumes": [],
     "mcpPrimitivePrefixes": ["apollo_"],
-    "connectionKeys": ["apollo"]
+    "connectionKeys": ["apollo"],
+    "installationWideConnectionKeys": ["apollo"]
   },
   "scripts": {
     "test": "vitest",
