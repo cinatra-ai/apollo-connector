@@ -34,9 +34,9 @@ const deleteConnection = vi.fn(async (..._args: unknown[]): Promise<unknown> => 
 const clearConnectionRecords = vi.fn(async (..._args: unknown[]): Promise<unknown> => null);
 const emitUsage = vi.fn();
 
-// In-memory connector-config store so readSettings/writeSettings work. Config
+// In-memory connector-config store so readSettings/updateSettings work. Config
 // now flows through injected deps (cinatra#782) — readConnectorConfigFromDatabase
-// / writeConnectorConfigToDatabase — NOT the SDK generic value accessor. Keyed by
+// / updateConnectorConfigInDatabase — NOT the SDK generic value accessor. Keyed by
 // the connector-config key only (the host binds a per-connector-scoped service).
 // Seed loggingEnabled:false so writeApolloLogFile (fs) is a no-op under test.
 let CONFIG: Record<string, unknown> = {};
@@ -62,8 +62,8 @@ beforeEach(() => {
     emitUsage,
     readConnectorConfigFromDatabase: <T,>(configKey: string, fallback: T): T =>
       (CONFIG[configKey] as T) ?? fallback,
-    writeConnectorConfigToDatabase: (configKey: string, value: unknown) => {
-      CONFIG[configKey] = value;
+    updateConnectorConfigInDatabase: (configKey, change) => {
+      CONFIG[configKey] = change({ ...(CONFIG[configKey] as Record<string, unknown> | undefined) });
     },
     captureLog: async () => {},
     captureLogDirectory: () => "/host-owned/apollo-api",

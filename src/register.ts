@@ -52,6 +52,20 @@ function hostService<T>(ctx: ExtensionHostContext, capability: string): T {
 export function register(ctx: ExtensionHostContext): void {
   const config = () =>
     hostService<HostConnectorConfigService>(ctx, "@cinatra-ai/host:connector-config");
+  // `update` is an additive member of the host service, beside the published SDK
+  // contract. Without it a save fails, because a plain write could drop a setting.
+  const updateConfig = (
+    key: string,
+    change: (stored: Record<string, unknown>) => Record<string, unknown>,
+  ): void => {
+    const service = config() as HostConnectorConfigService & {
+      update?: (key: string, change: (stored: Record<string, unknown>) => Record<string, unknown>) => void;
+    };
+    if (typeof service.update !== "function") {
+      throw new Error("The Apollo settings were not saved: this version of Cinatra cannot change one setting. Update Cinatra.");
+    }
+    service.update(key, change);
+  };
   // The connector-authored nango-system surface (registered by the nango
   // gateway's own register(ctx) — a systemExtension, required at boot).
   const nango = (): NangoSystemSurface => {
@@ -141,7 +155,7 @@ export function register(ctx: ExtensionHostContext): void {
     // resolves + reads/writes at call time.
     readConnectorConfigFromDatabase: <T,>(configKey: string, fallback: T): T =>
       config().read(configKey, fallback),
-    writeConnectorConfigToDatabase: (configKey, value) => config().write(configKey, value),
+    updateConnectorConfigInDatabase: updateConfig,
     // Host-owned capture (cinatra#981) — `ctx.logger.capture`/`captureDirectory`
     // are ADDITIVE OPTIONAL minimum-minor methods (>=2.3.0); feature-detected so
     // this connector still activates (logging degrades to a no-op) against an
@@ -181,7 +195,7 @@ export function register(ctx: ExtensionHostContext): void {
   // the SDK-backed build site). Provider absence degrades per call.
   const loggingSettings = makeApolloLoggingSettings({
     read: (key, fallback) => config().read(key, fallback),
-    write: (key, value) => config().write(key, value),
+    update: updateConfig,
     captureDirectory: (channel) => ctx.logger.captureDirectory?.(channel) ?? "",
   });
   ctx.capabilities.registerProvider("llm-provider-surface", {

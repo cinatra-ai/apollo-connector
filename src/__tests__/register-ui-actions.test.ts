@@ -90,7 +90,7 @@ const NANGO_SYSTEM = {
 };
 const CONNECTOR_CONFIG = {
   read: <T,>(_k: string, fallback: T): T => fallback,
-  write: () => {},
+  update: () => {},
 };
 
 function baseServices(extra: Record<string, unknown> = {}) {

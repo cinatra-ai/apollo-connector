@@ -8,7 +8,7 @@
 //                   nango-connector extension) so this connector carries NO
 //                   non-SDK `@cinatra-ai/*` code dependency.
 //   - `emitUsage` — usage-metric emission (host-sourced from metric-usage-api).
-//   - `readConnectorConfigFromDatabase` / `writeConnectorConfigToDatabase` —
+//   - `readConnectorConfigFromDatabase` / `updateConnectorConfigInDatabase` —
 //                   the host connector-config KV accessor.
 //   - `getActor`  — the signed-in caller (the granted `authSession` port), the
 //                   check of the people search server action.
@@ -129,9 +129,12 @@ export interface ApolloConnectorDeps {
    *  `@cinatra-ai/host:connector-config`). Replaces the SDK generic
    *  `getExtensionConnectorConfig` value import (cinatra#782). */
   readConnectorConfigFromDatabase: <T>(configKey: string, fallback: T) => T;
-  /** Write this connector's config KV row. Replaces the SDK generic
-   *  `setExtensionConnectorConfig` value import (cinatra#782). */
-  writeConnectorConfigToDatabase: (configKey: string, value: unknown) => void;
+  /** Change this connector's config KV row as it is stored now. `change` may run
+   *  more than once, so it only computes the new settings. */
+  updateConnectorConfigInDatabase: (
+    configKey: string,
+    change: (stored: Record<string, unknown>) => Record<string, unknown>,
+  ) => void;
   /** Host-owned request/response log capture — `ctx.logger.capture` (cinatra#981).
    *  Storage/rotation is entirely host-side; this connector still owns the
    *  opt-in-everywhere gate (`isApolloBodyLoggingEnabled` — third-party PII,
