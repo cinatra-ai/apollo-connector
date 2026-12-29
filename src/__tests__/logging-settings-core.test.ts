@@ -29,8 +29,8 @@ describe("makeApolloLoggingSettings().get()", () => {
     const store: Record<string, unknown> = { ...initial };
     return makeApolloLoggingSettings({
       read: <T>(key: string, fallback: T): T => (store[key] as T) ?? fallback,
-      write: (key: string, value: unknown) => {
-        store[key] = value;
+      update: (key, change) => {
+        store[key] = change({ ...(store[key] as Record<string, unknown> | undefined) });
       },
       captureDirectory: (channel: string) => `/host-owned/${channel}`,
     });

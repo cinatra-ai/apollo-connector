@@ -53,7 +53,7 @@ function registeredHandler(actionId: string, guard: Guard): Handler {
   const services: Record<string, unknown> = {
     "@cinatra-ai/host:connector-config": port("config", {
       read: (_key: string, fallback: unknown) => fallback,
-      write: () => {},
+      update: () => {},
     }),
     "nango-system": port("nango", {
       isNangoConfigured: () => true,
@@ -113,13 +113,13 @@ const WRITE_ACTIONS = [
       "network.fetch",
       "nango.importNangoConnection",
       "nango.saveNangoConnectionRecord",
-      "config.write",
+      "config.update",
     ],
   },
   {
     actionId: "clearConnection",
     input: {},
-    writes: ["config.write", "nango.deleteNangoConnection", "nango.clearNangoConnectionRecords"],
+    writes: ["config.update", "nango.deleteNangoConnection", "nango.clearNangoConnectionRecords"],
   },
 ];
 

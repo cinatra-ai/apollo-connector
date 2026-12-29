@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Changed: `cinatra/logo.svg` is now Apollo's own mark.
 - Added: the manifest states that the saved connection serves the whole installation (`installationWideConnectionKeys`).
+- Fixed: a save of one setting keeps the settings beside it as they are stored at that moment. This needs a Cinatra version whose settings service has `update`.
 
 ## 0.1.3
 

@@ -13,7 +13,8 @@ import { APOLLO_LOG_CAPTURE_CHANNEL } from "./log-capture-channel";
 /** The connector-config access both build sites inject (key-scoped KV). */
 export type ApolloConfigAccess = {
   read<T>(key: string, fallback: T): T;
-  write(key: string, value: unknown): void;
+  /** Changes the settings as they are stored now. `change` may run more than once. */
+  update(key: string, change: (stored: Record<string, unknown>) => Record<string, unknown>): void;
   /** The host-resolved on-disk directory `ctx.logger.capture` entries land in
    *  (cinatra#981) — a read-only display value; neither build site owns a raw
    *  filesystem path anymore. */
@@ -42,8 +43,7 @@ export function makeApolloLoggingSettings(config: ApolloConfigAccess) {
       };
     },
     save: async (enabled: boolean) => {
-      const settings = config.read<Record<string, unknown>>(APOLLO_CONFIG_KEY, {});
-      config.write(APOLLO_CONFIG_KEY, { ...settings, loggingEnabled: enabled });
+      config.update(APOLLO_CONFIG_KEY, (stored) => ({ ...stored, loggingEnabled: enabled }));
     },
   };
 }

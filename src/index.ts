@@ -4,7 +4,7 @@ import type { HostRequiredPackageDefinition } from "@cinatra-ai/sdk-extensions";
 // Host-coupled services (Nango connection-storage, usage-metric emission,
 // connector-config KV, log capture) are ALL reached via injected deps
 // `getApolloDeps().nango.*` / `.emitUsage(...)` /
-// `.readConnectorConfigFromDatabase(...)` / `.writeConnectorConfigToDatabase(...)` /
+// `.readConnectorConfigFromDatabase(...)` / `.updateConnectorConfigInDatabase(...)` /
 // `.captureLog(...)` / `.captureLogDirectory(...)`.
 // Boot wires concrete impls via registerApolloConnector(deps). Connector-config
 // moved OFF the SDK's generic value accessor (cinatra#782): converting to the
@@ -43,8 +43,8 @@ function readSettings() {
   return getApolloDeps().readConnectorConfigFromDatabase<ApolloAPISettings>(APOLLO_CONFIG_KEY, {});
 }
 
-function writeSettings(value: ApolloAPISettings) {
-  getApolloDeps().writeConnectorConfigToDatabase(APOLLO_CONFIG_KEY, value);
+function updateSettings(change: (stored: ApolloAPISettings) => ApolloAPISettings) {
+  getApolloDeps().updateConnectorConfigInDatabase(APOLLO_CONFIG_KEY, change);
 }
 
 function isApolloLoggingEnabled() {
@@ -137,7 +137,7 @@ export async function getConfiguredApolloAPIKey(opts?: { forceRefresh?: boolean 
 // (cinatra#782 retired the SDK generic value accessor from this graph).
 const depsBackedLoggingSettings = makeApolloLoggingSettings({
   read: (key, fallback) => getApolloDeps().readConnectorConfigFromDatabase(key, fallback),
-  write: (key, value) => getApolloDeps().writeConnectorConfigToDatabase(key, value),
+  update: (key, change) => getApolloDeps().updateConnectorConfigInDatabase(key, change),
   captureDirectory: (channel) => getApolloDeps().captureLogDirectory(channel),
 });
 
@@ -313,9 +313,12 @@ export async function saveApolloAPISettings(input: { apiKey?: string; loggingEna
     peopleSearchDetail: peopleSearch.detail,
     // Preserve an explicit preference; leave UNSET otherwise so logging stays
     // OPT-IN (OFF) by default — never silently persist default-on.
-    loggingEnabled: input.loggingEnabled ?? current.loggingEnabled,
+    loggingEnabled: input.loggingEnabled,
   };
-  writeSettings(nextSettings);
+  updateSettings((stored) => {
+    nextSettings.loggingEnabled = input.loggingEnabled ?? stored.loggingEnabled;
+    return nextSettings;
+  });
   return nextSettings;
 }
 
@@ -324,11 +327,8 @@ export async function saveApolloLoggingSettings(enabled: boolean) {
 }
 
 export async function clearApolloAPISettings() {
-  const current = readSettings();
-  writeSettings({
-    // Preserve an explicit preference; leave UNSET otherwise (opt-in default).
-    loggingEnabled: current.loggingEnabled,
-  });
+  // Preserve an explicit preference; leave UNSET otherwise (opt-in default).
+  updateSettings((stored) => ({ loggingEnabled: stored.loggingEnabled }));
   const { nango } = getApolloDeps();
   const savedConnection = nango.getPrimarySavedConnection("apollo");
   await nango.deleteConnection(
