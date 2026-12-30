@@ -31,6 +31,8 @@
 // instance unregistered → getApolloDeps() would throw. (Same reason as the SDK
 // action-guard + apify/gemini deps + email-connector registry.)
 
+import type { HostServiceUsageEvent } from "@cinatra-ai/sdk-extensions";
+
 /**
  * Structural shape of the Nango connection-storage surface apollo uses. Inlined
  * (NOT imported from `@cinatra-ai/nango-connector`) so the connector carries no
@@ -86,22 +88,6 @@ export interface ApolloNangoCapability {
   connectionIds: { apollo: string };
 }
 
-/**
- * Structural mirror of the `apollo` usage event apollo emits (1:1 with
- * `@cinatra-ai/metric-usage-api`'s `ApolloUsageEvent`). Inlined so the connector
- * carries no non-SDK `@cinatra-ai/*` code dependency.
- */
-export interface ApolloUsageEventInput {
-  source: "apollo";
-  operation: string;
-  agentLabel: string | null;
-  requestCount: number;
-  resultCount: number;
-  creditsConsumed: number;
-  idempotencyKey: string;
-  occurredAt: string;
-}
-
 /** The actor the host `authSession` port resolves (structural copy of the SDK
  *  `HostAuthSessionPort.getActor()` result, inlined so this module needs no SDK
  *  import). `null` = no signed-in caller. */
@@ -123,8 +109,8 @@ export interface ApolloConnectorDeps {
   requireReadAccess: () => Promise<void>;
   /** Nango connection-storage surface (host-bound from the nango-connector extension). */
   nango: ApolloNangoCapability;
-  /** Emit a usage-metric event (host-bound from metric-usage-api). */
-  emitUsage: (event: ApolloUsageEventInput) => void;
+  /** Emit the usage event of a billed call, with its cost (host-bound from `ctx.telemetry`). */
+  emitUsage: (event: HostServiceUsageEvent) => void;
   /** Read this connector's config KV row (host-bound from
    *  `@cinatra-ai/host:connector-config`). Replaces the SDK generic
    *  `getExtensionConnectorConfig` value import (cinatra#782). */

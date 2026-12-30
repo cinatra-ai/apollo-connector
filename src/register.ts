@@ -146,8 +146,7 @@ export function register(ctx: ExtensionHostContext): void {
         return { apollo: nango().connectionIds.apollo };
       },
     },
-    // Fire-and-forget by the telemetry port contract — matches the previous
-    // host binding's `emitUsageEvent` semantics for the apollo source.
+    // Fire-and-forget by the telemetry port contract.
     emitUsage: (event) => ctx.telemetry.emitUsage(event),
     // Connector-config KV, resolved LAZILY through the host connector-config
     // service (same KV row the retired SDK generic accessor addressed —
