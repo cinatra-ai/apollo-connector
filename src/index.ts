@@ -412,6 +412,16 @@ async function saveApolloConnectionPointer() {
  * Search Apollo People API for contacts at a company.
  * Returns results directly without saving to the workspace database.
  */
+/**
+ * The agent label in the form the host stores: no control characters, no half
+ * of a character, at most 200 characters, never empty. The host drops an event
+ * whose label breaks this.
+ */
+function usageAgentLabel(label: string | null | undefined): string | null {
+  const line = (label ?? "").replace(/[\p{Cc}\p{Cs}]+/gu, " ").trim();
+  return [...line].slice(0, 200).join("").trimEnd() || null;
+}
+
 export async function searchApolloPeople(input: {
   organizationDomains?: string[];
   organizationName?: string;
@@ -527,14 +537,14 @@ export async function searchApolloPeople(input: {
     industry: person.organization?.industry,
   }));
 
-  // Emit usage event — api_search does not consume credits (requestCount only)
+  // api_search uses no credits, so the call costs nothing.
   getApolloDeps().emitUsage({
-    source: "apollo",
+    source: "service",
     operation: "people_search",
-    agentLabel: input.agentLabel ?? null,
-    requestCount: 1,
-    resultCount: payload?.pagination?.total_entries ?? people.length,
-    creditsConsumed: 0,
+    unit: "credit",
+    quantity: 0,
+    costUsd: 0,
+    agentLabel: usageAgentLabel(input.agentLabel),
     idempotencyKey: randomUUID(),
     occurredAt: new Date().toISOString(),
   });
