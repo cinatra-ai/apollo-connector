@@ -20,9 +20,9 @@ permissions:
 
 jobs:
   extension-conformance-gate:
-    uses: cinatra-ai/cinatra/.github/workflows/extension-conformance-gate-reusable.yml@33578e6448ce76e97c0c7e7a394b1ed3148dcb88 # v0.1.8
+    uses: cinatra-ai/cinatra/.github/workflows/extension-conformance-gate-reusable.yml@4a619d876c0024dc238762a8a5a697da97774e2c # v0.1.8
     with:
-      ref: 33578e6448ce76e97c0c7e7a394b1ed3148dcb88
+      ref: 4a619d876c0024dc238762a8a5a697da97774e2c
       enforce: true
 
   # The organization's rules and the check suite wait for a check of this name.
